@@ -3,6 +3,7 @@ package kr.kw.libri
 import android.util.Log
 import com.robotemi.sdk.Robot
 import com.robotemi.sdk.listeners.OnGoToLocationStatusChangedListener
+import com.robotemi.sdk.navigation.model.SpeedLevel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,12 +22,13 @@ class PatrolController(
     companion object {
         private const val TAG = "PatrolController"
 
-        // 다음 주 실기기 맵핑 시 TEMI에 저장한 위치 이름과 맞추면 된다
+        // 실기기 맵핑 시 TEMI에 저장한 위치 이름과 맞추면 된다 (대소문자 무시 매칭 지원)
         val DEFAULT_WAYPOINTS = listOf("point1", "point2", "point3")
 
         private const val ARRIVAL_DWELL_MS = 3_000L   // 도착 후 다음 지점 출발 전 대기 시간
         private const val OBSTACLE_RETRY_MS = 3_000L  // 장애물/이탈(ABORT) 발생 시 재시도 대기 시간
-        private const val MAX_RETRY_PER_POINT = 2     // 한 지점당 연속 실패 허용 횟수 (초과 시 다음 지점으로 스킵)
+        private const val MAX_RETRY_PER_POINT = 3     // 한 지점당 연속 실패 허용 횟수 (초과 시 다음 지점으로 스킵)
+        private val PATROL_SPEED = SpeedLevel.SLOW    // 현장 테스트 후 느리면 SpeedLevel.MEDIUM으로 변경
 
         // 화면 상태별 권장 고개 각도 (-25 ~ 55도 범위)
         const val TILT_PATROL = 15   // 순회 주행 및 기본 얼굴 눈맞춤용
@@ -34,8 +36,19 @@ class PatrolController(
         const val TILT_TOUCH = 40    // 홈 메뉴 / 참참참 / 오목 등 화면 터치 조작 편의를 위한 각도
     }
 
+    private var pendingScreen: Screen? = null
+
     var isRobotReady: Boolean = false
+        set(value) {
+            field = value
+            if (value) {
+                pendingScreen?.let { setTiltSafely(tiltFor(it)) }
+                if (isPatrolling) moveToCurrentWaypoint()
+            }
+        }
+
     private var isPatrolling: Boolean = false
+    private var isMovingToTarget: Boolean = false
     private var currentIndex: Int = 0
     private var retryCount: Int = 0
     private var nextMoveJob: Job? = null
@@ -72,6 +85,7 @@ class PatrolController(
     fun stopPatrol() {
         if (!isPatrolling && nextMoveJob == null) return
         isPatrolling = false
+        isMovingToTarget = false
         nextMoveJob?.cancel()
         nextMoveJob = null
         Log.d(TAG, "순회 모드 정지")
@@ -86,17 +100,19 @@ class PatrolController(
 
     /** 현재 화면에 맞춰 고개 각도(Tilt) 자동 조절 */
     fun updateTiltForScreen(screen: Screen) {
-        val targetAngle = when (screen) {
-            Screen.FACE -> TILT_PATROL
-            Screen.PHOTO, Screen.STRETCH -> TILT_CAMERA
-            Screen.HOME, Screen.CHAM, Screen.OMOK, Screen.FEEDBACK, Screen.ROBOT_SETTINGS -> TILT_TOUCH
-        }
-        setTiltSafely(targetAngle)
+        pendingScreen = screen
+        setTiltSafely(tiltFor(screen))
+    }
+
+    private fun tiltFor(screen: Screen): Int = when (screen) {
+        Screen.FACE -> TILT_PATROL
+        Screen.PHOTO, Screen.STRETCH -> TILT_CAMERA
+        Screen.HOME, Screen.CHAM, Screen.OMOK, Screen.FEEDBACK, Screen.ROBOT_SETTINGS -> TILT_TOUCH
     }
 
     private fun setTiltSafely(degrees: Int) {
         if (!isRobotReady) {
-            Log.d(TAG, "로봇 미연결 상태 - Tilt(${degrees}도) 스킵")
+            Log.d(TAG, "로봇 미연결 상태 - Tilt(${degrees}도) 대기")
             return
         }
         try {
@@ -111,23 +127,40 @@ class PatrolController(
     private fun moveToCurrentWaypoint() {
         if (!isPatrolling || waypoints.isEmpty()) return
         if (!isRobotReady) {
-            Log.d(TAG, "로봇 미연결 상태 - 주행 시뮬레이션 대기 (${waypoints[currentIndex]})")
+            Log.d(TAG, "로봇 미연결 상태 - 주행 대기 (${waypoints[currentIndex]})")
             return
         }
 
         val target = waypoints[currentIndex]
         try {
-            // 실기기 맵에 해당 위치가 저장되어 있는지 먼저 확인
             val savedLocations = robot.locations
-            if (!savedLocations.contains(target)) {
+            if (savedLocations.isEmpty()) {
+                Log.w(TAG, "맵 위치 목록이 비어 있음 -> ${OBSTACLE_RETRY_MS}ms 후 재확인")
+                scheduleNextMove(OBSTACLE_RETRY_MS, advanceIndex = false)
+                return
+            }
+
+            val matchedTarget = savedLocations.firstOrNull { it.equals(target, ignoreCase = true) }
+            if (matchedTarget == null) {
                 Log.w(TAG, "맵에 '$target' 위치가 없습니다. 저장된 위치 목록: $savedLocations")
                 isPatrolling = false
                 return
             }
-            Log.d(TAG, "이동 명령 전송 -> $target")
-            robot.goTo(target)
+
+            isMovingToTarget = true
+            Log.d(TAG, "이동 명령 전송 -> $matchedTarget (속도: $PATROL_SPEED)")
+            robot.goTo(
+                location = matchedTarget,
+                backwards = false,
+                noBypass = false,
+                speedLevel = PATROL_SPEED,
+            )
         } catch (e: Exception) {
-            Log.w(TAG, "goTo($target) 호출 예외: ${e.message}")
+            isMovingToTarget = false
+            retryCount++
+            Log.w(TAG, "goTo($target) 호출 예외 ($retryCount/$MAX_RETRY_PER_POINT): ${e.message}")
+            val skip = retryCount > MAX_RETRY_PER_POINT
+            scheduleNextMove(OBSTACLE_RETRY_MS, advanceIndex = skip)
         }
     }
 
@@ -150,23 +183,33 @@ class PatrolController(
         descriptionId: Int,
         description: String,
     ) {
-        Log.d(TAG, "이동 상태 변경 [$location]: status=$status ($descriptionId: $description)")
-        if (!isPatrolling) return
+        scope.launch {
+            Log.d(TAG, "이동 상태 변경 [$location]: status=$status ($descriptionId: $description)")
+            if (!isPatrolling) return@launch
 
-        when (status) {
-            OnGoToLocationStatusChangedListener.COMPLETE -> {
-                // 목표 지점 도착 -> 3초 대기 후 다음 지점으로 순환
-                scheduleNextMove(ARRIVAL_DWELL_MS, advanceIndex = true)
-            }
-            OnGoToLocationStatusChangedListener.ABORT -> {
-                // 장애물이나 사람으로 경로 차단 시 -> 3초 대기 후 재시도 (2회 실패 시 다음 지점 스킵)
-                retryCount++
-                if (retryCount <= MAX_RETRY_PER_POINT) {
-                    Log.w(TAG, "'$location' 이동 중단 -> ${OBSTACLE_RETRY_MS}ms 후 재시도 ($retryCount/$MAX_RETRY_PER_POINT)")
-                    scheduleNextMove(OBSTACLE_RETRY_MS, advanceIndex = false)
-                } else {
-                    Log.w(TAG, "'$location' 연속 실패 초과 -> 다음 웨이포인트로 건너뜀")
-                    scheduleNextMove(OBSTACLE_RETRY_MS, advanceIndex = true)
+            val currentTarget = waypoints.getOrNull(currentIndex) ?: return@launch
+            if (!location.equals(currentTarget, ignoreCase = true)) return@launch
+
+            when (status) {
+                OnGoToLocationStatusChangedListener.COMPLETE -> {
+                    isMovingToTarget = false
+                    scheduleNextMove(ARRIVAL_DWELL_MS, advanceIndex = true)
+                }
+
+                OnGoToLocationStatusChangedListener.ABORT -> {
+                    if (!isMovingToTarget) return@launch
+                    isMovingToTarget = false
+                    retryCount++
+                    if (retryCount <= MAX_RETRY_PER_POINT) {
+                        Log.w(
+                            TAG,
+                            "'$location' 이동 중단 -> ${OBSTACLE_RETRY_MS}ms 후 재시도 ($retryCount/$MAX_RETRY_PER_POINT)"
+                        )
+                        scheduleNextMove(OBSTACLE_RETRY_MS, advanceIndex = false)
+                    } else {
+                        Log.w(TAG, "'$location' 연속 실패 초과 -> 다음 웨이포인트로 건너뜀")
+                        scheduleNextMove(OBSTACLE_RETRY_MS, advanceIndex = true)
+                    }
                 }
             }
         }
