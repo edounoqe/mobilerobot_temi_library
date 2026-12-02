@@ -32,7 +32,7 @@ class PhotoResultActivity : ComponentActivity()
         setContentView(R.layout.activity_photo_result)
 
         val selectedFrameRes = intent.getIntExtra("selected_frame_res", R.drawable.frame_1_library)
-        // PhotoCaptureActivity 가 촬영해서 저장한 사진 4장의 경로. 없으면 회색 자리표시로 합성된다.
+        // 고르기 화면(PhotoPickActivity)에서 고른 사진 4장의 경로 (고른 순서 = 프레임 칸 순서). 없으면 회색 자리표시로 합성된다.
         val photoPaths = intent.getStringArrayListExtra("photo_paths")
 
         val imgComposite = findViewById<ImageView>(R.id.imgResultComposite)

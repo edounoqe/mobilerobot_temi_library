@@ -50,7 +50,7 @@
                 android:id="@+id/txtShotProgress"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="1 / 4"
+                android:text="1 / 8"
                 android:textColor="@color/libri_ink"
                 android:textSize="18sp"
                 android:textStyle="bold"
@@ -89,7 +89,7 @@
                 android:id="@+id/txtCountdown"
                 android:layout_width="96dp"
                 android:layout_height="96dp"
-                android:text="3"
+                android:text="5"
                 android:textColor="#FFFFFF"
                 android:textSize="52sp"
                 android:textStyle="bold"
@@ -118,58 +118,12 @@
                 android:textStyle="bold"
                 android:layout_marginBottom="10dp" />
 
+            <!-- 8컷 자리 — PhotoCaptureActivity 가 코드로 채운다 -->
             <LinearLayout
+                android:id="@+id/slotRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/slot1"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:text="1컷"
-                    android:textColor="@color/libri_pencil"
-                    android:textSize="13sp"
-                    android:gravity="center"
-                    android:background="@drawable/bg_frame_box"
-                    android:layout_marginEnd="6dp" />
-
-                <TextView
-                    android:id="@+id/slot2"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:text="2컷"
-                    android:textColor="@color/libri_pencil"
-                    android:textSize="13sp"
-                    android:gravity="center"
-                    android:background="@drawable/bg_frame_box"
-                    android:layout_marginEnd="6dp" />
-
-                <TextView
-                    android:id="@+id/slot3"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:text="3컷"
-                    android:textColor="@color/libri_pencil"
-                    android:textSize="13sp"
-                    android:gravity="center"
-                    android:background="@drawable/bg_frame_box"
-                    android:layout_marginEnd="6dp" />
-
-                <TextView
-                    android:id="@+id/slot4"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:text="4컷"
-                    android:textColor="@color/libri_pencil"
-                    android:textSize="13sp"
-                    android:gravity="center"
-                    android:background="@drawable/bg_frame_box" />
-            </LinearLayout>
+                android:orientation="horizontal" />
         </LinearLayout>
 
         <!-- Capture Trigger Button -->
@@ -177,7 +131,7 @@
             android:id="@+id/btnTakeNextPhoto"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:text="촬영하기 (3초 카운트다운)"
+            android:text="촬영 시작 (5초씩 8장)"
             android:textSize="16sp"
             android:textColor="@color/libri_ink"
             android:textStyle="bold"

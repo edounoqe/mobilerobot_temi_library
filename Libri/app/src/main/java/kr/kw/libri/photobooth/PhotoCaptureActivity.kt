@@ -10,9 +10,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.Surface
 import android.view.View
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -27,9 +29,9 @@ import androidx.core.content.ContextCompat
 import java.io.File
 
 /**
- * 4컷 촬영 화면. CameraX 로 미리보기를 보여주고, 3초 카운트다운 뒤 실제로 촬영해서
- * 캐시 폴더(cache/shots)에 JPEG 로 저장한다. 4장이 모이면 경로 목록(photo_paths)을
- * 결과 화면으로 넘겨 프레임과 합성한다.
+ * 촬영 화면. CameraX 로 미리보기를 보여주고, '촬영 시작'을 한 번 누르면 5초 카운트다운 → 찰칵을
+ * [TOTAL_SHOTS]번 이어서 찍어 캐시 폴더(cache/shots)에 JPEG 로 저장한다.
+ * 다 찍으면 고르기 화면(PhotoPickActivity)에서 프레임에 넣을 4장을 고른다.
  *
  * CameraX 는 LifecycleOwner 가 필요해서 android.app.Activity 대신 androidx ComponentActivity 를 쓴다.
  * (AppCompat 테마가 필요 없어서 기존 테마를 그대로 쓸 수 있다.)
@@ -52,10 +54,7 @@ class PhotoCaptureActivity : ComponentActivity() {
     private lateinit var txtCountdown: TextView
     private lateinit var btnTakeNextPhoto: Button
 
-    private lateinit var slot1: TextView
-    private lateinit var slot2: TextView
-    private lateinit var slot3: TextView
-    private lateinit var slot4: TextView
+    private val slots = ArrayList<TextView>()
 
     // 권한 요청 결과는 onCreate 이전(STARTED 전)에 등록해야 하므로 프로퍼티 초기화에서 등록한다.
     private val cameraPermissionLauncher =
@@ -77,13 +76,10 @@ class PhotoCaptureActivity : ComponentActivity() {
         txtCountdown = findViewById(R.id.txtCountdown)
         btnTakeNextPhoto = findViewById(R.id.btnTakeNextPhoto)
 
-        slot1 = findViewById(R.id.slot1)
-        slot2 = findViewById(R.id.slot2)
-        slot3 = findViewById(R.id.slot3)
-        slot4 = findViewById(R.id.slot4)
+        buildSlots(findViewById(R.id.slotRow))
 
         txtFrameTitle.text = selectedFrameName
-        txtShotProgress.text = "1 / 4"
+        txtShotProgress.text = "1 / $TOTAL_SHOTS"
 
         // 이전 촬영 세션의 사진 파일 정리
         shotsDir().listFiles()?.forEach { it.delete() }
@@ -94,7 +90,7 @@ class PhotoCaptureActivity : ComponentActivity() {
             when {
                 isCounting -> Unit
                 !cameraReady -> ensureCameraPermissionAndStart()
-                currentShot <= 4 -> startCountdown()
+                currentShot <= TOTAL_SHOTS -> startCountdown()
                 else -> Unit
             }
         }
@@ -172,9 +168,10 @@ class PhotoCaptureActivity : ComponentActivity() {
     private fun startCountdown() {
         isCounting = true
         btnTakeNextPhoto.isEnabled = false
+        updateShotProgressUI()
         txtCountdown.visibility = View.VISIBLE
 
-        var count = 3
+        var count = COUNTDOWN_SEC
         txtCountdown.text = count.toString()
 
         val runnable = object : Runnable {
@@ -232,15 +229,15 @@ class PhotoCaptureActivity : ComponentActivity() {
 
         handler.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
-            txtCountdown.visibility = View.GONE
-            isCounting = false
-            btnTakeNextPhoto.isEnabled = true
-
             currentShot++
-            if (currentShot > 4) {
-                finishAndGoToResult()
+            if (currentShot > TOTAL_SHOTS) {
+                txtCountdown.visibility = View.GONE
+                isCounting = false
+                finishAndGoToPick()
             } else {
+                // 다음 컷은 버튼을 다시 누르지 않아도 이어서 찍는다 (포즈만 바꾸면 된다)
                 updateShotProgressUI()
+                startCountdown()
             }
         }, 800)
     }
@@ -250,32 +247,46 @@ class PhotoCaptureActivity : ComponentActivity() {
         txtCountdown.visibility = View.GONE
         isCounting = false
         btnTakeNextPhoto.isEnabled = true
+        btnTakeNextPhoto.text = "${currentShot}번째부터 다시 찍기"
         Toast.makeText(this, "촬영에 실패했어요. 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
     }
 
     // ---------------------------------------------------------------- UI
 
-    private fun markCurrentSlotCompleted() {
-        val slot = when (currentShot) {
-            1 -> slot1
-            2 -> slot2
-            3 -> slot3
-            else -> slot4
+    private fun buildSlots(row: LinearLayout) {
+        val gap = (6 * resources.displayMetrics.density).toInt()
+        repeat(TOTAL_SHOTS) { i ->
+            val slot = TextView(this).apply {
+                text = "${i + 1}"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(ContextCompat.getColor(this@PhotoCaptureActivity, R.color.libri_pencil))
+                setBackgroundResource(R.drawable.bg_frame_box)
+                layoutParams = LinearLayout.LayoutParams(0, (48 * resources.displayMetrics.density).toInt(), 1f).apply {
+                    if (i < TOTAL_SHOTS - 1) marginEnd = gap
+                }
+            }
+            row.addView(slot)
+            slots.add(slot)
         }
+    }
+
+    private fun markCurrentSlotCompleted() {
+        val slot = slots.getOrNull(currentShot - 1) ?: return
         slot.setBackgroundResource(R.drawable.bg_photo_slot_filled)
-        slot.text = "${currentShot}컷 완료"
+        slot.text = "${currentShot} ✓"
         slot.setTextColor(0xFF780804.toInt())
     }
 
     private fun updateShotProgressUI() {
-        txtShotProgress.text = "$currentShot / 4"
-        btnTakeNextPhoto.text = "${currentShot}번째 컷 촬영하기 (3초 카운트)"
+        txtShotProgress.text = "$currentShot / $TOTAL_SHOTS"
+        btnTakeNextPhoto.text = if (isCounting || currentShot > 1) "촬영 중… ${currentShot}번째 / $TOTAL_SHOTS" else "촬영 시작 (${COUNTDOWN_SEC}초씩 ${TOTAL_SHOTS}장)"
     }
 
     private fun shotsDir(): File = File(cacheDir, "shots")
 
-    private fun finishAndGoToResult() {
-        val intent = Intent(this, PhotoResultActivity::class.java)
+    private fun finishAndGoToPick() {
+        val intent = Intent(this, PhotoPickActivity::class.java)
         intent.putExtra("selected_frame", selectedFrameName)
         intent.putExtra("selected_frame_res", selectedFrameResId)
         intent.putStringArrayListExtra("photo_paths", photoPaths)
@@ -298,5 +309,9 @@ class PhotoCaptureActivity : ComponentActivity() {
     companion object {
         private const val TAG = "PhotoCapture"
         private const val MIRROR_FRONT_CAMERA = true
+        /** 몇 장 찍을지 — 다 찍은 뒤 이 중에서 프레임에 넣을 4장을 고른다 */
+        const val TOTAL_SHOTS = 8
+        /** 한 장마다 카운트다운 초 */
+        private const val COUNTDOWN_SEC = 5
     }
 }

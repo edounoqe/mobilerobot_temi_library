@@ -45,6 +45,7 @@
         <activity android:name=".photobooth.PhotoEntryActivity" android:exported="false" android:theme="@style/Theme.Libri" />
         <activity android:name=".photobooth.FrameSelectActivity" android:exported="false" android:theme="@style/Theme.Libri" />
         <activity android:name=".photobooth.PhotoCaptureActivity" android:exported="false" android:theme="@style/Theme.Libri" />
+        <activity android:name=".photobooth.PhotoPickActivity" android:exported="false" android:theme="@style/Theme.Libri" />
         <activity android:name=".photobooth.PhotoResultActivity" android:exported="false" android:theme="@style/Theme.Libri" />
     </application>
 

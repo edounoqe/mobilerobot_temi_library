@@ -75,14 +75,17 @@ object FrameComposer {
     fun loadPhotos(paths: List<String>?): List<Bitmap?> =
         List(4) { i -> paths?.getOrNull(i)?.let { decodePhoto(it) } }
 
-    private fun decodePhoto(path: String): Bitmap? {
+    /** 고르기 화면용 작은 미리보기 — 8장을 한꺼번에 띄워도 메모리가 넘치지 않게 작게 읽는다 */
+    fun loadThumbnail(path: String, maxSide: Int = 640): Bitmap? = decodePhoto(path, maxSide)
+
+    private fun decodePhoto(path: String, maxSide: Int = MAX_PHOTO_SIDE): Bitmap? {
         if (!File(path).exists()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_PHOTO_SIDE) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return null
         return applyExifOrientation(path, decoded)
